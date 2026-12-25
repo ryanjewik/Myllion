@@ -1,0 +1,16 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+infra/build/
+
+# Web
+node_modules/
+web/dist/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

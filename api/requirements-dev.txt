@@ -1,0 +1,4 @@
+# Tests only. The Lambda runtime already includes boto3.
+boto3>=1.44
+moto[dynamodb]>=5
+pytest>=9.2
