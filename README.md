@@ -13,8 +13,7 @@ The song at the end is "Texas Fight" (Walter Hunnicutt, 1923), transcribed from 
 | `api/` | Python 3.13 Lambda, nothing to install |
 | `data/questions.json` | The questions and answers, one DynamoDB item each |
 | `api/lib/matching.py` | Autocorrect: decides what counts as a match |
-
-Not built yet: `infra/` (Terraform).
+| `infra/` | Terraform for everything on AWS |
 
 ## Play it on your computer
 
@@ -33,8 +32,9 @@ instead of building. In dev, add `#300` to the address to see the scenery at 300
 
 Everything is in `data/questions.json`. Restart `local.py` after editing it.
 
-On AWS they live in DynamoDB. The Lambda reads the table once when it starts and remembers it, so an edit to the
-table shows up when the next fresh Lambda starts.
+On AWS they live in DynamoDB, filled from this file. After an edit, run `terraform apply` in `infra/`: it updates the
+table and restarts the Lambda, which reads the table once when it starts. A new kind of field also has to be added in
+`infra/dynamodb.tf`.
 
 | tier | common | clever | uncommon | rare | deep | one |
 |---|---|---|---|---|---|---|
@@ -70,16 +70,27 @@ cd api && pip install -r requirements-dev.txt && pytest
   - `{ status: "suggestion", answer }`, which she confirms by sending it again
   - `{ status: "rejected", rarest }`, where `rarest` is `null` unless `answer` was empty (time ran out)
 
-## For the Terraform
+## Putting it on AWS
 
 Browser -> CloudFront -> S3 (`web/dist/`), and `/api/*` -> Lambda function URL. The Lambda reads the
-questions from DynamoDB and never writes.
+questions from DynamoDB and never writes. The bucket and the function URL refuse anyone but CloudFront.
 
-- Lambda: runtime `python3.13`, handler `handler.handler`, environment variable `TABLE_NAME`. IAM: `dynamodb:Scan` on the
-  table, plus CloudWatch Logs.
-- DynamoDB: partition key `id` (string), no sort key, on-demand billing. One item per entry in `data/questions.json`,
-  with the same field names, including `sort_order`. Fill the table before opening the site: an empty one is an error.
-- Zip `api/` without `tests/`, `local.py`, `pyproject.toml`, `requirements-dev.txt` and caches.
-- The `/api/*` behavior must allow POST and not cache.
-- With origin access control on the function URL, a POST needs the body's SHA-256 in `x-amz-content-sha256`.
-  `web/src/api.ts` already sends it.
+You need Terraform and an AWS CLI that is signed in. Run these from `infra/`:
+
+```bash
+terraform init
+terraform apply
+npm --prefix ../web ci
+npm --prefix ../web run build
+aws s3 cp ../web/dist/assets "s3://$(terraform output -raw bucket_name)/assets" --recursive --cache-control "public, max-age=31536000, immutable"
+aws s3 cp ../web/dist/index.html "s3://$(terraform output -raw bucket_name)/index.html" --cache-control "no-cache"
+terraform output -raw site_url
+```
+
+After a change to `web/`, build and upload again. After a change to `api/`, `data/` or `infra/`, apply again.
+
+- `terraform.tfstate` is how Terraform knows what it created. It is not in git, so don't lose it.
+- A POST needs the body's SHA-256 in `x-amz-content-sha256`, because CloudFront signs requests to the Lambda.
+  `web/src/api.ts` sends it.
+- The Lambda keeps no logs. To see why something failed, give its role CloudWatch Logs permissions in
+  `infra/lambda.tf`.
